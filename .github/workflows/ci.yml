@@ -1,0 +1,357 @@
+name: CI
+
+# Baseline CI for a TypeScript project. Copy to .github/workflows/ci.yml,
+# keep the steps the project has scripts for, and make the jobs required
+# status checks on the main branch (rule 9): a pipeline that stops running
+# must block merges, not go unnoticed.
+#
+# Expects a committed package-lock.json (root and example/), an .nvmrc, and
+# package.json scripts typecheck, lint, test:ci (one-shot, never watch mode),
+# example:bundle and check:rules, and scripts/check-criteria.mjs.
+#
+# Not here yet: the device job (Maestro on an iOS simulator and an Android
+# emulator at real text sizes, ADR 0004). It is added once this
+# workflow has been seen running, since it can only be proved on a runner.
+#
+# Agents open pull requests as drafts while they work. The quick checks run
+# on every push as a backstop; the test job, usually the slowest, waits
+# until the pull request is marked ready for review. Drafts can't be merged,
+# and marking one ready starts a fresh run, so nothing merges untested, as
+# long as branch protection requires the "Tests" check itself, not only
+# "Types and lint". Require every job by name.
+#
+# To watch a planted break fail the test job on a draft (rule 15), run
+# `gh workflow run ci.yml --ref <branch>`: workflow_dispatch runs every job
+# without marking the pull request ready.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# An explicit bash runs every step with -eo pipefail, so a check piped into
+# another command (`npm test | tee test.log`) fails when the check does. The
+# default shell runs with -e only (rule 9).
+defaults:
+  run:
+    shell: bash
+
+# A newer push to a pull request cancels its older run. Runs on main are never
+# cancelled: each merge gets its own result, so a broken merge can't hide
+# behind the next one.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  checks:
+    name: Types and lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the private-words check reads every commit message
+
+      - name: Setup Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      # The Node LTS ships an npm older than 11.10, which ignores
+      # min-release-age without a word, so install npm itself at an exact
+      # version. npm can't come from the lockfile it installs, hence the
+      # zizmor exception. Move the version forward with Node.
+      - name: Use npm 11
+        run: npm install -g npm@11.21.2 # zizmor: ignore[adhoc-packages]
+
+      # Rule 7: prove the .npmrc hardening (templates/npmrc) takes effect. An
+      # npm older than 11.10 ignores min-release-age without a word.
+      - name: npm supply-chain settings take effect
+        run: |
+          node -e '
+            const [major, minor] = process.argv[1].split(".").map(Number);
+            if (major < 11 || (major === 11 && minor < 10)) {
+              console.error("npm " + process.argv[1] + " ignores min-release-age: use npm 11.10 or later.");
+              process.exit(1);
+            }' "$(npm --version)"
+          test "$(npm config get ignore-scripts)" = "true" || { echo "ignore-scripts is not on: copy templates/npmrc to .npmrc."; exit 1; }
+          test "$(npm config get min-release-age)" -ge 1 || { echo "min-release-age is not set."; exit 1; }
+
+      - name: Install dependencies
+        run: npm ci && npm ci --prefix example
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Rule checks from CLAUDE.md
+        run: npm run check:rules
+
+      # Names of clients and private projects must never reach this public
+      # repository. The list is a repository secret, never committed; the
+      # check reports hits by position in the list, not by the word.
+      - name: No private words
+        env:
+          PRIVATE_WORDS: ${{ secrets.PRIVATE_WORDS }}
+        run: npm run check:private
+
+  tests:
+    name: Tests
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Use npm 11
+        run: npm install -g npm@11.21.2 # zizmor: ignore[adhoc-packages]
+
+      - name: Install dependencies
+        run: npm ci
+
+      # test:ci also writes a JUnit report to reports/junit.xml for the
+      # criteria job. For Vitest: vitest run --reporter=default
+      # --reporter=junit --outputFile.junit=reports/junit.xml
+      - name: Tests
+        run: npm run test:ci
+
+      # Kept even when the tests fail, so the criteria job can name what
+      # failed rather than only that something did.
+      - name: Keep the test report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-report
+          path: reports/junit.xml
+          if-no-files-found: error
+
+  # The fixture app bundles for both platforms with the library's source in
+  # it. This is not the device job: it proves the app builds its JavaScript,
+  # not how anything is laid out.
+  bundle:
+    name: Fixture app bundles
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Use npm 11
+        run: npm install -g npm@11.21.2 # zizmor: ignore[adhoc-packages]
+
+      - name: Install dependencies
+        run: npm ci && npm ci --prefix example
+
+      - name: Bundle the fixture app for iOS and Android
+        run: npm run example:bundle
+
+      # Rule 9: the bundle must hold the fixture's own screen, or the job
+      # proved nothing.
+      - name: The bundle exists
+        run: test "$(find reports/example-bundle -name '*.hbc' | wc -l)" -eq 2
+
+      # What npm would publish, used with no link to src/: the README's test
+      # in Jest on the bare React Native preset, then the fixture app
+      # type-checked and bundled from the tarball.
+      - name: The packed package works on its own
+        run: npm run test:pack
+
+  # Every acceptance criterion the slice issue quotes has a passing test that
+  # names it, in either report (templates/criteria). Passes with a note when
+  # the pull request closes no slice issue. It runs even when a test job
+  # failed, since a skipped required check counts as passing; a missing
+  # report fails it. The device job's report joins it when that job exists.
+  # It reads the pull request body when CI runs: an edit to "Closes #n"
+  # afterwards isn't rechecked until the next push.
+  criteria:
+    name: Criteria covered
+    needs: [tests]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+    steps:
+      # The base branch's check, never the pull request's, so a pull request
+      # can't loosen the check that judges it.
+      - name: Checkout the base branch's check
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/check-criteria.mjs
+            .nvmrc
+          sparse-checkout-cone-mode: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Fetch the reports
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: '*-report'
+          path: reports
+          merge-multiple: true
+
+      - name: Criteria covered
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: node scripts/check-criteria.mjs reports/junit.xml
+
+  security:
+    name: Dependencies and secrets
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # full history, so secrets in earlier commits are found too
+
+      - name: Setup Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Use npm 11
+        run: npm install -g npm@11.21.2 # zizmor: ignore[adhoc-packages]
+
+      # The lockfile may only point at the npm registry, over HTTPS, with each
+      # resolved URL matching its package name and a sha512 integrity hash. A
+      # tampered lockfile can quietly send one package somewhere else.
+      # The aliases are packages that jest and its tools install under a second
+      # name (npm's alias syntax). Each is named here with the package it must
+      # really be; an alias that isn't listed still fails.
+      - name: Lockfile integrity
+        run: >-
+          npx --yes lockfile-lint@5.0.1 --path package-lock.json --type npm
+          --allowed-hosts npm --validate-https --validate-package-names
+          --validate-integrity
+          --allowed-package-name-aliases @jest/react-is-18:react-is @jest/react-is-19:react-is
+          string-width-cjs:string-width strip-ansi-cjs:strip-ansi wrap-ansi-cjs:wrap-ansi
+
+      - name: Lockfile integrity (fixture app)
+        run: >-
+          npx --yes lockfile-lint@5.0.1 --path example/package-lock.json --type npm
+          --allowed-hosts npm --validate-https --validate-package-names
+          --validate-integrity
+          --allowed-package-name-aliases @jest/react-is-18:react-is @jest/react-is-19:react-is
+          string-width-cjs:string-width strip-ansi-cjs:strip-ansi wrap-ansi-cjs:wrap-ansi
+
+      # Installed packages carry the registry's signatures and, where
+      # published, provenance attestations; this checks them.
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Registry signatures
+        run: npm audit signatures
+
+      # templates/audit: npm audit with a dated allowlist for advisories nobody
+      # can fix yet. Plain `npm audit --audit-level=high` has no allowlist, so
+      # one unfixable advisory in a build tool turns this red for good.
+      - name: Dependency audit
+        run: node scripts/audit.mjs scripts/audit-allowlist.json
+
+      # The gitleaks command-line tool, downloaded from its release and checked
+      # against a pinned checksum. Free for any repository (its GitHub Action
+      # needs a licence for organisation-owned ones), needs no Docker, and the
+      # same binary runs locally: `gitleaks git --redact --verbose --log-opts=HEAD`, or the
+      # project's `npm run scan:secrets`. When updating the version, take the
+      # new checksum from that release's gitleaks_<version>_checksums.txt.
+      - name: Install gitleaks
+        env:
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSLo "$RUNNER_TEMP/$archive" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$archive"
+          echo "$GITLEAKS_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" gitleaks
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+
+      # The history reachable from the checked-out commit, not every branch:
+      # by default gitleaks scans all refs, and fetch-depth 0 fetches them, so
+      # a secret planted on a proof branch turned every pull request red.
+      - name: Secrets scan
+        run: gitleaks git --redact --verbose --log-opts="HEAD"
+
+      # zizmor lints the workflows themselves: script injection from pull
+      # request titles and branch names, risky triggers such as
+      # pull_request_target, over-broad permissions, credentials left on disk,
+      # and pinned actions whose commit isn't really theirs (online audits use
+      # the job's token). zizmor publishes no checksums; this one was computed
+      # from the release download. Update both together.
+      - name: Install zizmor
+        env:
+          ZIZMOR_VERSION: 1.32.0
+          ZIZMOR_SHA256: bb110cc765eca9cd7efb2e284a956be5974c60027b0970f16397d86208a9957b
+        run: |
+          archive="zizmor-x86_64-unknown-linux-gnu.tar.gz"
+          curl -fsSLo "$RUNNER_TEMP/$archive" "https://github.com/zizmorcore/zizmor/releases/download/v${ZIZMOR_VERSION}/$archive"
+          echo "$ZIZMOR_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" zizmor
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+
+      - name: Workflow security lint
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: zizmor --format=github .github/workflows
+
+      # Agent configuration is code (rule 18): a hook runs on every session
+      # that opens the repository, settings change what the agent may do
+      # without asking, and CLAUDE.md is instructions. A pull request that
+      # touches any of it is flagged for a human reviewer, who reads what it
+      # runs and what it allows before merging. Advisory: it never fails.
+      - name: Agent configuration changes
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          pattern='(^|/)(CLAUDE|AGENTS)\.md$|^\.claude/|^\.mcp\.json$|^\.github/workflows/|^\.devcontainer/'
+          changed=$(git diff --name-only "$BASE_SHA" HEAD | grep -E "$pattern" || true)
+          if [ -n "$changed" ]; then
+            {
+              echo "### Agent configuration changed: a human reviews it as code"
+              echo
+              echo "$changed" | sed 's/^/- `/; s/$/`/'
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "$changed" | while read -r file; do
+              echo "::warning file=$file::Agent configuration changed. Review what it runs and allows before merging (rule 18)."
+            done
+          fi

@@ -1,0 +1,94 @@
+{
+  "name": "react-native-a11y-reflow",
+  "version": "0.0.0",
+  "private": true,
+  "description": "React Native layouts that stack when the text gets large or the screen gets narrow.",
+  "license": "MIT",
+  "author": "Ryan Duncan",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rydncn/react-native-a11y-reflow.git"
+  },
+  "homepage": "https://github.com/rydncn/react-native-a11y-reflow#readme",
+  "bugs": "https://github.com/rydncn/react-native-a11y-reflow/issues",
+  "keywords": [
+    "react-native",
+    "expo",
+    "accessibility",
+    "a11y",
+    "dynamic-type",
+    "font-scale",
+    "large-text",
+    "layout",
+    "wcag"
+  ],
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
+    },
+    "./app.plugin.js": "./app.plugin.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "app.plugin.js"
+  ],
+  "sideEffects": false,
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "scripts": {
+    "prepare": "git config core.hooksPath .claude/hooks || true",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p example",
+    "lint": "eslint . && prettier --check .",
+    "format": "prettier --write .",
+    "test:ci": "jest --ci --randomize --reporters=default --reporters=jest-junit",
+    "test:changed": "jest --ci --onlyChanged --passWithNoTests",
+    "example:bundle": "cd example && npx expo export --platform ios --platform android --output-dir ../reports/example-bundle",
+    "check:rules": "node scripts/check-rules.cjs scripts/rules.json . && node scripts/check-versions.mjs && node scripts/check-jest-criteria.mjs",
+    "check:private": "node scripts/check-private-words.mjs",
+    "scan:secrets": "gitleaks git --redact --verbose --log-opts=HEAD",
+    "check": "npm run typecheck && npm run lint && npm run check:rules && npm run test:ci",
+    "test:pack": "bash scripts/pack-test.sh"
+  },
+  "peerDependencies": {
+    "expo": "*",
+    "react": ">=18.2.0",
+    "react-native": ">=0.72.0"
+  },
+  "peerDependenciesMeta": {
+    "expo": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@react-native/babel-preset": "0.88.1",
+    "@react-native/jest-preset": "0.88.1",
+    "@testing-library/react-native": "14.1.0",
+    "@types/jest": "30.0.0",
+    "@types/react": "19.3.3",
+    "eslint": "10.15.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "jest": "30.5.2",
+    "jest-junit": "17.0.0",
+    "prettier": "3.10.1",
+    "react": "19.3.0",
+    "react-native": "0.88.1",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0"
+  },
+  "jest-junit": {
+    "outputDirectory": "reports",
+    "outputName": "junit.xml"
+  }
+}

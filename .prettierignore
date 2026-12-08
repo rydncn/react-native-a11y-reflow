@@ -1,0 +1,12 @@
+dist
+reports
+package-lock.json
+example/package-lock.json
+example/.expo
+example/ios
+example/android
+.claude/hooks
+scripts/check-criteria.mjs
+scripts/audit.mjs
+scripts/review-gate.mjs
+scripts/check-rules.cjs

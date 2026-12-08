@@ -1,0 +1,9 @@
+[
+  {
+    "id": "no-console",
+    "message": "The library never writes to the console: an app's logs are its own. Report through callbacks such as onStaleScale. See CLAUDE.md \u00a7 Rules.",
+    "dirs": ["src"],
+    "extensions": [".ts", ".tsx"],
+    "pattern": "\\bconsole\\."
+  }
+]
