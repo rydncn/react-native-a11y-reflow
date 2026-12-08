@@ -1,0 +1,82 @@
+# Publishes the package to npm when a GitHub release is published.
+#
+# No npm token is stored anywhere: npm trusts this workflow file in this
+# repository (npm's "trusted publisher", set on the package's settings page
+# on npmjs.com), and exchanges the job's short-lived identity token for the
+# right to publish. A publish from here carries provenance, so anyone can
+# check that the tarball was built from this commit.
+#
+# To release: set the version in package.json and the date in CHANGELOG.md
+# through a pull request, then publish a GitHub release whose tag is "v" and
+# that version, such as v0.1.0. A tag that doesn't match the version fails
+# before anything is published.
+
+name: Publish
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish to npm
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write # npm's trusted publishing and provenance
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # No dependency cache: a release is built from a clean install, and a
+      # cache another run wrote could put its files into what is published.
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+
+      # Trusted publishing needs npm 11.5.1 or later, and .npmrc's
+      # min-release-age needs 11.10. Keep this the version ci.yml installs.
+      - name: Use npm 11
+        run: npm install -g npm@11.21.2 # zizmor: ignore[adhoc-packages]
+
+      - name: The tag is the package's version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          test "$TAG" = "v$version" || { echo "The release tag is $TAG but package.json says $version. Nothing was published."; exit 1; }
+
+      - name: Install dependencies
+        run: npm ci && npm ci --prefix example
+
+      - name: Checks
+        run: npm run check
+
+      # Packs the library, installs the tarball into a copy of the fixture
+      # app and bundles it, so what is published is what was proved to work.
+      - name: The packed tarball works in an app
+        run: npm run test:pack
+
+      # .npmrc turns lifecycle scripts off, so the build is run by name.
+      - name: Build
+        run: npm run build
+
+      - name: Publish
+        run: npm publish

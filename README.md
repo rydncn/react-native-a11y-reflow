@@ -2,7 +2,7 @@
 
 React Native layouts that stack when the text gets large or the screen gets narrow.
 
-> **Not released yet.** Nothing here can be installed from npm today. The code and its unit tests are in this repository; the checks on real phones are still being run (see [what has been checked](docs/device-checks.md)).
+> **An early release.** 0.1 has unit tests and has been seen working by hand on one Android phone and one iPhone. Some checks on real phones have not been run yet, and the list says which (see [what has been checked](docs/device-checks.md)).
 
 ## Why
 
