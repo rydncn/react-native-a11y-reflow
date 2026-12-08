@@ -2,7 +2,11 @@
 
 React Native layouts that stack when the text gets large or the screen gets narrow.
 
-> **An early release.** 0.1 has unit tests and has been seen working by hand on one Android phone and one iPhone. Some checks on real phones have not been run yet, and the list says which (see [what has been checked](docs/device-checks.md)).
+> **An early release.** 0.1 has unit tests and has been seen working by hand on one Android phone and one iPhone. The acceptance tests that will prove the layout on a simulator at real text sizes (Maestro flows, [ADR 0004](docs/decisions/0004-acceptance-tests-on-simulators-at-real-text-sizes.md)) are not written yet. Until they are, the checks on real phones are recorded by hand, including the ones not yet run: see [what has been checked](docs/device-checks.md).
+
+![An example screen side by side, and the same screen stacked: three figures in a row become a column, and two buttons side by side become two full-width buttons.](docs/images/place.png)
+
+_The example app in this repository, with the layout forced side by side (left) and stacked (right)._
 
 ## Why
 
@@ -54,6 +58,10 @@ function NotificationItem({ title, time }: { title: string; time: string }) {
 }
 ```
 
+![Notifications side by side, each title cut to one line with an unread dot, and the same list stacked, each title in full with its time beneath it and no dot.](docs/images/activity.png)
+
+_The same idea in the example app: one line and an unread dot side by side, the whole title and no dot when stacked._
+
 To see it, turn the text size up on the phone (iOS: Settings, Accessibility, Display & Text Size, Larger Text; Android: Settings, Display, Font size) and come back to the app.
 
 ### `useStackedLayout()`
@@ -91,14 +99,14 @@ It sets `flexDirection` itself, and no style can override that. The children sta
 
 ### `<TextSizeProvider>`
 
-| Prop                    | Default | Meaning                                                                                                                                                                                                      |
-| ----------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `largeText`             | `1.2`   | stack at this text scale or above                                                                                                                                                                            |
-| `smallWidth`            | `360`   | stack when the window is narrower than this many points                                                                                                                                                      |
-| `reloadOnStaleScale`    | `false` | on iOS, restart the JavaScript after a text size change in the background                                                                                                                                    |
-| `onStaleScale`          | none    | called with `{ from, to }` when that change is found, before any reload                                                                                                                                      |
-| `onReloadError`         | none    | called with the error when a reload that was asked for fails or cannot be tried                                                                                                                              |
-| `relayoutOnScaleChange` | `false` | lay out again shortly after the text size changes while the app is open ([iOS](#a-text-size-changed-while-the-app-was-in-the-background-ios), [Android](#a-text-size-changed-while-the-app-is-open-android)) |
+| Prop                    | Default | Meaning                                                                                                                                                                                                                                                        |
+| ----------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `largeText`             | `1.2`   | stack at this text scale or above                                                                                                                                                                                                                              |
+| `smallWidth`            | `360`   | stack when the window is narrower than this many points                                                                                                                                                                                                        |
+| `reloadOnStaleScale`    | `false` | on iOS, restart the JavaScript after a text size change in the background                                                                                                                                                                                      |
+| `onStaleScale`          | none    | called with `{ from, to }` when that change is found, before any reload                                                                                                                                                                                        |
+| `onReloadError`         | none    | called with the error when a reload that was asked for fails or cannot be tried                                                                                                                                                                                |
+| `relayoutOnScaleChange` | `false` | lay out again shortly after the text size changes while the app is open ([iOS](docs/text-size-changes.md#a-text-size-changed-while-the-app-was-in-the-background-ios), [Android](docs/text-size-changes.md#a-text-size-changed-while-the-app-is-open-android)) |
 
 For choosing `largeText`, these are the text scales React Native reports:
 
@@ -116,70 +124,13 @@ A threshold can be one of these numbers itself. Android reports its steps as 32-
 
 Android's steps vary by phone maker; the ones above are stock Android's.
 
-## A text size changed while the app was in the background (iOS)
+## When the text size changes while the app is running
 
-React Native on iOS has long-standing reports of an app not picking up a text size that was changed in Settings while it was in the background. The app this library came from works around it by restarting its JavaScript on return.
+Changing the text size with the app running exposes faults in React Native and in the Expo template. The library has three opt-in answers. Each is off unless you ask for it, and each is explained, with what has and hasn't been seen on a phone, in [text size changes while the app is running](docs/text-size-changes.md).
 
-Whether current React Native still needs that is not settled. In React Native 0.88 the value this library reads and the value React Native itself reports come from the same place, so a component using `useStackedLayout()` re-renders as soon as the new size arrives. Nobody has yet checked on a real iPhone whether anything else is left behind. So the library tells you, and leaves the rest to you:
-
-```tsx
-<TextSizeProvider onStaleScale={({ from, to }) => track('text size changed', { from, to })}>
-```
-
-`onStaleScale` is called once when the scale has moved by more than 5% between the app going to the background and coming back. It is read 6 times, 125 ms apart, after the return.
-
-If you find your app does need a restart, ask for one:
-
-```tsx
-<TextSizeProvider reloadOnStaleScale>
-```
-
-- It uses Expo's `reloadAppAsync`, so it needs an `expo` that has it in the app. Without one nothing reloads.
-- A reload that fails, or that cannot be tried because there is no `reloadAppAsync`, leaves the app as it was. Pass `onReloadError` to hear about either, for your error tracking.
-- A reload loses whatever the app holds only in memory, such as a half-filled form. That is why it is off by default. Save what matters in `onStaleScale`, which is called first.
-- On Android the callback is called too, in an app that stays open through a font size change (the plugin below); the reload never happens there.
-- Neither the callback nor the reload happens in development builds, before the app has been in the background once, or for a change made in Control Centre, where the app never leaves the screen.
-
-### Try a layout pass first
-
-There is a second, gentler thing to try first. It has been seen putting an iPhone right on React Native 0.88, after a text size change with the app open and after one made in the background, though on one phone and a handful of runs.
-
-```tsx
-<TextSizeProvider relayoutOnScaleChange>
-  <App />
-</TextSizeProvider>
-```
-
-When the text size changes, React Native (seen on 0.88) gives its layout the new size but does not lay out again, so text and controls that nothing else changed can keep their old size and be cut off until something else causes a layout. With `relayoutOnScaleChange` the provider causes one: it changes the width of an empty, invisible view 50, 300 and 1,000 ms after the change. Unlike a reload, this loses nothing the app holds in memory. The fault came in between React Native 0.86 and 0.88; on 0.86 React Native lays out again by itself and the prop is harmless. On a much older React Native that never measures text again, only the reload above helps.
-
-## A text size changed while the app is open (Android)
-
-On Android, an Expo app starts again from its splash screen when the font size changes, because the Expo template does not list `fontScale` in the main activity's `android:configChanges`. After that restart every decision is right, and if that suits your app there is nothing to do.
-
-To keep the app open instead, so the person stays on the screen they were on, do two things together. Add the library's config plugin to `app.json` and make a new build:
-
-```json
-{
-  "expo": {
-    "plugins": ["react-native-a11y-reflow"]
-  }
-}
-```
-
-And ask the provider for a layout pass when the scale changes:
-
-```tsx
-<TextSizeProvider relayoutOnScaleChange>
-  <App />
-</TextSizeProvider>
-```
-
-The plugin adds `fontScale` to `android:configChanges`, so Android leaves the app running and React Native reports the new scale. The prop is the same workaround as on iOS, for a fault in React Native (seen on 0.88): it gives its layout the new scale but does not lay out again, so any text that nothing else changed keeps its old height and is cut off. With `relayoutOnScaleChange` the provider adds one empty, invisible view and changes its width 50, 300 and 1,000 ms after the scale changes, which makes React Native measure every text again. Text may be cut off for a moment before the first pass lands.
-
-- Use both or neither. The plugin alone leaves text cut off; the prop alone does nothing, because the app restarts.
-- Read the text scale through `useStackedLayout()` or `useWindowDimensions()`. A value read once when the app starts will be stale.
-- It changes nothing on iOS, and nothing in Expo Go, which has its own manifest. In a bare React Native app, add `fontScale` to that attribute in `AndroidManifest.xml` by hand.
-- A display size change still restarts the app.
+- **`relayoutOnScaleChange`** works round a React Native 0.88 fault that leaves text cut off at its old size until something else causes a layout. Try it first, on iOS and Android alike.
+- **The config plugin** (`"plugins": ["react-native-a11y-reflow"]` in `app.json`) keeps an Expo app open on Android when the font size changes, where by default it restarts from its splash screen. Use it together with `relayoutOnScaleChange`, never alone.
+- **`onStaleScale`** tells you when the text size changed while the app was in the background, and **`reloadOnStaleScale`** restarts the JavaScript on iOS if your app needs it. A reload loses anything held only in memory.
 
 ## Testing your screens
 
@@ -221,6 +172,7 @@ The package ships CommonJS, so it loads in Jest on both the `jest-expo` and the 
 
 - [The design and its acceptance criteria](docs/design.md)
 - [The decisions, and the options rejected](docs/decisions/)
+- [Text size changes while the app is running](docs/text-size-changes.md)
 - [What has been checked on real phones](docs/device-checks.md)
 
 ## Development
@@ -232,6 +184,10 @@ npm run example:bundle              # bundle the fixture app for iOS and Android
 ```
 
 The app in `example/` has realistic example screens (an account menu, notifications, a leaderboard, a card with figures and buttons) with a switch to force either layout, and the plain screens the acceptance tests drive. Run it with `npm start --prefix example`.
+
+## How it was built
+
+Written with [Claude Code](https://claude.com/claude-code), working under the rules in [`CLAUDE.md`](CLAUDE.md) and the checks in `.claude/` and CI. The design decisions, and every check on a real phone, are the maintainer's.
 
 ## Licence
 
