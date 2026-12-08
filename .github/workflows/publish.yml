@@ -1,15 +1,18 @@
-# Publishes the package to npm when a GitHub release is published.
+# Stages the package on npm when a GitHub release is published. Nothing goes
+# live until the maintainer approves the staged version on npmjs.com.
 #
 # No npm token is stored anywhere: npm trusts this workflow file in this
 # repository (npm's "trusted publisher", set on the package's settings page
 # on npmjs.com), and exchanges the job's short-lived identity token for the
-# right to publish. A publish from here carries provenance, so anyone can
-# check that the tarball was built from this commit.
+# right to stage a version. The trusted publisher is not allowed to publish
+# directly, so a release from here always waits for a person. It carries
+# provenance, so anyone can check that the tarball was built from this commit.
 #
 # To release: set the version in package.json and the date in CHANGELOG.md
-# through a pull request, then publish a GitHub release whose tag is "v" and
-# that version, such as v0.1.0. A tag that doesn't match the version fails
-# before anything is published.
+# through a pull request, publish a GitHub release whose tag is "v" and that
+# version, such as v0.1.0, then approve the staged version on npmjs.com
+# (Staged Packages). A tag that doesn't match the version fails before
+# anything is staged.
 
 name: Publish
 
@@ -30,7 +33,7 @@ concurrency:
 
 jobs:
   publish:
-    name: Publish to npm
+    name: Stage on npm
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -78,5 +81,7 @@ jobs:
       - name: Build
         run: npm run build
 
-      - name: Publish
-        run: npm publish
+      # `npm stage publish`, not `npm publish`: the staged version is held
+      # until the maintainer approves it with two-factor authentication.
+      - name: Stage the release for approval
+        run: npm stage publish
