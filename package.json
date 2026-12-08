@@ -1,7 +1,6 @@
 {
   "name": "react-native-a11y-reflow",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.0",
   "description": "React Native layouts that stack when the text gets large or the screen gets narrow.",
   "license": "MIT",
   "author": "Ryan Duncan",
