@@ -42,12 +42,14 @@ jobs:
         with:
           persist-credentials: false
 
-      # No dependency cache here: a release is built from a clean install.
+      # No dependency cache: a release is built from a clean install, and a
+      # cache another run wrote could put its files into what is published.
       - name: Setup Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
           registry-url: https://registry.npmjs.org
+          package-manager-cache: false
 
       # Trusted publishing needs npm 11.5.1 or later, and .npmrc's
       # min-release-age needs 11.10. Keep this the version ci.yml installs.
