@@ -1,6 +1,6 @@
 # Device checks
 
-What only a real phone can show, dated. Every check so far was run by hand by the maintainer on a Google Pixel 10 Pro (411 points wide) and an iPhone 12, each on the latest release of its system that day; the version numbers were not noted. A check that hasn't been run says so. These do not replace the Maestro flows (ADR 0004), which are not written yet.
+What only a real phone can show, dated. Every check so far was run by hand by the maintainer on a Google Pixel 10 Pro (411 points wide) and an iPhone 12, each on the latest release of its system that day: Android 17 (build CP4A.261105.040.A1) and iOS 27.2.1, as read from the phones afterwards. A check that hasn't been run says so. These do not replace the Maestro flows (ADR 0004), which are not written yet.
 
 Builds: "Expo Go" is the fixture app in `example/` in Expo Go on SDK 58; "release" is a release build of the fixture app (EAS, the `preview` profile) with the config plugin and `relayoutOnScaleChange`.
 
