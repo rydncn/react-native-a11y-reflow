@@ -2,6 +2,10 @@
 
 What changed for people who use the library. Dates are when a version was published.
 
+## 0.1.1, not yet published
+
+No change to the code. The first version built and published from this repository's own workflow, so it carries provenance, and the README on npm catches up with the one here.
+
 ## 0.1.0, 8 December 2026
 
 The first version: the approach Close to the Door runs in production, made reusable.
